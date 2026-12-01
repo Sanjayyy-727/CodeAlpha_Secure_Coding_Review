@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Secure Code Review Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e1622'/%3E%3Cpath d='M32 10L50 18v14c0 12.2-7.7 21.6-18 25-10.3-3.4-18-12.8-18-25V18l18-8z' fill='%230284c7' stroke='%2338bdf8' stroke-width='2.5'/%3E%3Cpath d='M25 27l-5 5 5 5M39 27l5 5-5 5M34 25l-4 14' stroke='%23ffffff' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #080d14;
+      --panel: #0e1622;
+      --panel-2: #142032;
+      --line: #22324a;
+      --ink: #f1f5f9;
+      --muted: #8da2be;
+      --cyan: #38bdf8;
+      --crit: #f87171;
+      --high: #fb923c;
+      --med: #facc15;
+      --ok: #4ade80;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 12% 0%, rgba(56, 189, 248, 0.11), transparent 36%),
+        radial-gradient(circle at 88% 8%, rgba(167, 139, 250, 0.09), transparent 34%),
+        var(--bg);
+      color: var(--ink);
+      padding: 1.25rem;
+    }
+
+    .app { max-width: 1280px; margin: 0 auto; }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+      background: rgba(14, 22, 34, 0.88);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 0.95rem 1.2rem;
+      margin-bottom: 1rem;
+    }
+
+    .brand { display: flex; align-items: center; gap: 0.85rem; }
+
+    .title-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, rgba(2, 132, 199, 0.25), rgba(56, 189, 248, 0.12));
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      color: var(--cyan);
+      flex-shrink: 0;
+    }
+
+    .brand h1 { margin: 0; font-size: 1.15rem; letter-spacing: -0.01em; }
+    .brand p { margin: 0.15rem 0 0; font-size: 0.82rem; color: var(--muted); }
+
+    .telemetry { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+
+    .chip {
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 0.32rem 0.68rem;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
+
+    .chip strong { color: var(--ink); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 1rem;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+      padding: 0.8rem 1rem;
+      border-bottom: 1px solid var(--line);
+      background: rgba(20, 32, 50, 0.55);
+    }
+
+    .card-title {
+      font-size: 0.84rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .actions { display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; }
+
+    button, .file-btn {
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 0.45rem 0.78rem;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--ink);
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.12s ease;
+    }
+
+    button:hover:not(:disabled), .file-btn:hover { border-color: var(--cyan); }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button:disabled { opacity: 0.5; cursor: wait; }
+
+    button.primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: transparent;
+      color: #ffffff;
+    }
+
+    button.filter.active {
+      border-color: var(--cyan);
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--cyan);
+    }
+
+    input[type="file"] { display: none; }
+
+    /* VS Code-like layered syntax editor */
+    .editor-stack {
+      position: relative;
+      height: 460px;
+      background: #090f18;
+      overflow: hidden;
+    }
+
+    .code-highlight,
+    .code-input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 1rem;
+      border: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.85rem;
+      line-height: 1.55;
+      letter-spacing: 0;
+      tab-size: 4;
+      white-space: pre;
+      overflow: auto;
+    }
+
+    .code-highlight {
+      pointer-events: none;
+      color: #e6edf3;
+      background: transparent;
+    }
+
+    .code-input {
+      color: transparent;
+      caret-color: #38bdf8;
+      background: transparent;
+      resize: none;
+      outline: none;
+    }
+
+    .code-input::selection {
+      background: rgba(56, 189, 248, 0.25);
+    }
+
+    .tok-kw { color: #ff7b72; font-weight: 600; }
+    .tok-str { color: #a5d6ff; }
+    .tok-com { color: #7d8590; font-style: italic; }
+    .tok-num { color: #79c0ff; }
+    .tok-fn { color: #d2a8ff; }
+
+    .editor-foot {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.55rem 1rem;
+      font-size: 0.76rem;
+      color: var(--muted);
+      border-top: 1px solid var(--line);
+      background: rgba(14, 22, 34, 0.7);
+    }
+
+    .inspector-body {
+      padding: 0.9rem 1rem;
+      max-height: 520px;
+      overflow-y: auto;
+    }
+
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.5rem;
+      margin-bottom: 0.85rem;
+    }
+
+    .metric {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 0.55rem 0.65rem;
+    }
+
+    .metric .label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; }
+    .metric .val { font-size: 1.15rem; font-weight: 800; margin-top: 0.15rem; }
+    .metric.crit .val { color: var(--crit); }
+    .metric.high .val { color: var(--high); }
+    .metric.med .val { color: var(--med); }
+
+    .finding {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--med);
+      border-radius: 10px;
+      padding: 0.8rem 0.9rem;
+      margin-bottom: 0.65rem;
+    }
+
+    .finding.Critical { border-left-color: var(--crit); }
+    .finding.High { border-left-color: var(--high); }
+    .finding.Medium { border-left-color: var(--med); }
+
+    .tags { display: flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.4rem; }
+
+    .tag {
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 0.14rem 0.48rem;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--line);
+      color: var(--ink);
+    }
+
+    .tag.sev-Critical { color: var(--crit); border-color: rgba(248, 113, 113, 0.35); }
+    .tag.sev-High { color: var(--high); border-color: rgba(251, 146, 60, 0.35); }
+    .tag.sev-Medium { color: var(--med); border-color: rgba(250, 204, 21, 0.35); }
+
+    .finding p { margin: 0.25rem 0 0.5rem; font-size: 0.84rem; color: #cbd5e1; line-height: 1.45; }
+
+    .fix-box {
+      font-size: 0.8rem;
+      line-height: 1.45;
+      color: #bae6fd;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      border-radius: 8px;
+      padding: 0.5rem 0.65rem;
+    }
+
+    .clean-box {
+      padding: 1.1rem;
+      border-radius: 10px;
+      background: rgba(74, 222, 128, 0.08);
+      border: 1px solid rgba(74, 222, 128, 0.35);
+      color: var(--ok);
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    .toast {
+      position: fixed;
+      right: 1.25rem;
+      bottom: 1.25rem;
+      background: var(--panel-2);
+      border: 1px solid var(--cyan);
+      color: var(--ink);
+      padding: 0.6rem 0.9rem;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="title-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l7 3v6c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"></path>
+            <path d="M9.5 10.5L7.5 12l2 1.5M14.5 10.5l2 1.5-2 1.5"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>Secure Code Review Studio</h1>
+          <p>Syntax-colored Python editor &amp; AST vulnerability scanner</p>
+        </div>
+      </div>
+      <div class="telemetry">
+        <span class="chip" id="status-chip">Status: <strong>Ready</strong></span>
+        <span class="chip" id="time-chip">Scan: <strong>-- ms</strong></span>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">Source Editor</span>
+          <div class="actions">
+            <button id="btn-vuln" type="button">Vulnerable Sample</button>
+            <button id="btn-sec" type="button">Patched Sample</button>
+            <label class="file-btn" for="py-file">Upload .py</label>
+            <input id="py-file" type="file" accept=".py,text/x-python" />
+            <button id="btn-scan" class="primary" type="button">Run Backend Scan</button>
+          </div>
+        </div>
+
+        <div class="editor-stack">
+          <pre id="code-highlight" class="code-highlight" aria-hidden="true"></pre>
+          <textarea id="code-area" class="code-input" spellcheck="false" aria-label="Python source code editor"></textarea>
+        </div>
+
+        <div class="editor-foot">
+          <span id="line-count">0 lines</span>
+          <span>Target: 127.0.0.1:5000/api/scan</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <span class="card-title">Audit Findings</span>
+          <div class="actions">
+            <button class="filter active" data-sev="ALL" type="button">All</button>
+            <button class="filter" data-sev="Critical" type="button">Critical</button>
+            <button class="filter" data-sev="High" type="button">High</button>
+            <button class="filter" data-sev="Medium" type="button">Medium</button>
+            <button id="btn-copy" type="button">Copy MD</button>
+          </div>
+        </div>
+        <div class="inspector-body">
+          <div id="summary-strip" class="summary-strip"></div>
+          <div id="findings-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const codeArea = document.getElementById("code-area");
+    const codeHighlight = document.getElementById("code-highlight");
+    const lineCountEl = document.getElementById("line-count");
+    const summaryStrip = document.getElementById("summary-strip");
+    const findingsList = document.getElementById("findings-list");
+    const statusChip = document.getElementById("status-chip");
+    const timeChip = document.getElementById("time-chip");
+    const scanBtn = document.getElementById("btn-scan");
+    const toastEl = document.getElementById("toast");
+
+    let allFindings = [];
+    let activeFilter = "ALL";
+
+    const PY_KEYWORDS = new Set([
+      "False", "None", "True", "and", "as", "assert", "async", "await",
+      "break", "class", "continue", "def", "del", "elif", "else", "except",
+      "finally", "for", "from", "global", "if", "import", "in", "is",
+      "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try",
+      "while", "with", "yield"
+    ]);
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function highlightPython(source) {
+      const tokenRegex = /(#[^\n]*|'''[\s\S]*?'''|"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+      let out = "";
+      let lastIndex = 0;
+
+      for (const match of source.matchAll(tokenRegex)) {
+        const token = match[0];
+        const idx = match.index ?? 0;
+        if (idx > lastIndex) {
+          out += escapeHtml(source.slice(lastIndex, idx));
+        }
+
+        const nextChar = source[idx + token.length];
+        if (token.startsWith("#")) {
+          out += `<span class="tok-com">${escapeHtml(token)}</span>`;
+        } else if (token.startsWith("'") || token.startsWith('"')) {
+          out += `<span class="tok-str">${escapeHtml(token)}</span>`;
+        } else if (/^\d/.test(token)) {
+          out += `<span class="tok-num">${escapeHtml(token)}</span>`;
+        } else if (PY_KEYWORDS.has(token)) {
+          out += `<span class="tok-kw">${escapeHtml(token)}</span>`;
+        } else if (nextChar === "(") {
+          out += `<span class="tok-fn">${escapeHtml(token)}</span>`;
+        } else {
+          out += escapeHtml(token);
+        }
+
+        lastIndex = idx + token.length;
+      }
+
+      if (lastIndex < source.length) {
+        out += escapeHtml(source.slice(lastIndex));
+      }
+      return out + (source.endsWith("\n") ? " " : "");
+    }
+
+    function syncEditor() {
+      codeHighlight.innerHTML = highlightPython(codeArea.value);
+      const lines = codeArea.value ? codeArea.value.split("\n").length : 0;
+      lineCountEl.textContent = `${lines} ${lines === 1 ? "line" : "lines"}`;
+    }
+
+    function syncScroll() {
+      codeHighlight.scrollTop = codeArea.scrollTop;
+      codeHighlight.scrollLeft = codeArea.scrollLeft;
+    }
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => toastEl.classList.remove("show"), 2000);
+    }
+
+    function renderFilteredFindings() {
+      const visible = activeFilter === "ALL"
+        ? allFindings
+        : allFindings.filter(item => item.severity === activeFilter);
+
+      if (!visible.length) {
+        findingsList.innerHTML = `<div class="clean-box">No ${activeFilter === "ALL" ? "" : activeFilter + " "}AST issues found in the current view.</div>`;
+        return;
+      }
+
+      findingsList.innerHTML = visible.map(f => `
+        <article class="finding ${f.severity}">
+          <div class="tags">
+            <span class="tag sev-${f.severity}">${f.severity}</span>
+            <span class="tag">${f.cwe}</span>
+            <span class="tag">Line ${f.line}</span>
+            <strong style="font-size:0.88rem;">${f.category}</strong>
+          </div>
+          <p>${f.detail}</p>
+          <div class="fix-box"><strong>Fix:</strong> ${f.fix}</div>
+        </article>
+      `).join("");
+    }
+
+    function applyScanPayload(data, roundTripMs) {
+      if (!data.ok) {
+        allFindings = [];
+        summaryStrip.innerHTML = "";
+        statusChip.innerHTML = `Status: <strong>Check Failed</strong>`;
+        timeChip.innerHTML = `Total: <strong>${roundTripMs} ms</strong>`;
+        findingsList.innerHTML = `<article class="finding Critical"><strong>${data.error}</strong></article>`;
+        return;
+      }
+
+      allFindings = data.findings || [];
+      const counts = data.severity_counts || { Critical: 0, High: 0, Medium: 0 };
+      statusChip.innerHTML = `Status: <strong>${allFindings.length ? "Issues Found" : "Clean"}</strong>`;
+      timeChip.innerHTML = `AST: <strong>${data.elapsed_ms} ms</strong> · RT: <strong>${roundTripMs} ms</strong>`;
+
+      summaryStrip.innerHTML = `
+        <div class="metric"><div class="label">Total</div><div class="val">${data.total_findings}</div></div>
+        <div class="metric crit"><div class="label">Critical</div><div class="val">${counts.Critical || 0}</div></div>
+        <div class="metric high"><div class="label">High</div><div class="val">${counts.High || 0}</div></div>
+        <div class="metric med"><div class="label">Medium</div><div class="val">${counts.Medium || 0}</div></div>
+      `;
+
+      renderFilteredFindings();
+    }
+
+    async function loadSample(type) {
+      const res = await fetch("/api/samples");
+      const data = await res.json();
+      codeArea.value = data[type] || "";
+      syncEditor();
+    }
+
+    async function runCodeScan() {
+      scanBtn.disabled = true;
+      scanBtn.textContent = "Scanning...";
+      const t0 = performance.now();
+      try {
+        const res = await fetch("/api/scan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: codeArea.value })
+        });
+        const data = await res.json();
+        applyScanPayload(data, Math.round(performance.now() - t0));
+      } finally {
+        scanBtn.disabled = false;
+        scanBtn.textContent = "Run Backend Scan";
+      }
+    }
+
+    document.getElementById("py-file").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      codeArea.value = await file.text();
+      syncEditor();
+
+      scanBtn.disabled = true;
+      const t0 = performance.now();
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/scan", { method: "POST", body: form });
+        const data = await res.json();
+        applyScanPayload(data, Math.round(performance.now() - t0));
+        showToast(`Scanned ${file.name}`);
+      } finally {
+        scanBtn.disabled = false;
+        e.target.value = "";
+      }
+    });
+
+    document.querySelectorAll("button.filter").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("button.filter").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeFilter = btn.dataset.sev;
+        renderFilteredFindings();
+      });
+    });
+
+    document.getElementById("btn-copy").addEventListener("click", async () => {
+      const md = allFindings.length
+        ? allFindings.map((f, i) => `### ${i + 1}. ${f.category} (${f.severity} | ${f.cwe} | Line ${f.line})\n- ${f.detail}\n- **Remediation:** ${f.fix}`).join("\n\n")
+        : "No AST security findings detected.";
+      await navigator.clipboard.writeText(md);
+      showToast("Copied Markdown report");
+    });
+
+    codeArea.addEventListener("input", syncEditor);
+    codeArea.addEventListener("scroll", syncScroll);
+    document.getElementById("btn-vuln").addEventListener("click", () => loadSample("vulnerable").then(runCodeScan));
+    document.getElementById("btn-sec").addEventListener("click", () => loadSample("secure").then(runCodeScan));
+    scanBtn.addEventListener("click", runCodeScan);
+
+    loadSample("vulnerable").then(runCodeScan);
+  </script>
+</body>
+</html>
